@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FFXIV Fish Tracker</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #ffffff; --bg2: #f6f6f4; --bg3: #efefec;
+    --text: #1a1a18; --text2: #5a5a56; --text3: #8a8a84;
+    --border: rgba(0,0,0,0.12); --border2: rgba(0,0,0,0.22);
+    --radius: 8px; --radius-lg: 12px;
+    --blue-bg: #E6F1FB; --blue-text: #0C447C;
+    --green-bg: #EAF3DE; --green-text: #3B6D11;
+    --purple-bg: #EEEDFE; --purple-text: #3C3489;
+    --amber-bg: #FAEEDA; --amber-text: #633806;
+    --caught-opacity: 0.38;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1e1e1c; --bg2: #272725; --bg3: #2e2e2b;
+      --text: #f0f0ec; --text2: #a0a09a; --text3: #707068;
+      --border: rgba(255,255,255,0.1); --border2: rgba(255,255,255,0.2);
+      --blue-bg: #0C447C; --blue-text: #B5D4F4;
+      --green-bg: #27500A; --green-text: #C0DD97;
+      --purple-bg: #3C3489; --purple-text: #CECBF6;
+      --amber-bg: #633806; --amber-text: #FAC775;
+    }
+  }
+  body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg3); color: var(--text); min-height: 100vh; }
+  .app { max-width: 1100px; margin: 0 auto; padding: 16px; }
+
+  /* header */
+  .header { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; background: var(--bg); border-radius: var(--radius-lg); border: 0.5px solid var(--border); padding: 14px 18px; margin-bottom: 12px; }
+  .header h1 { font-size: 18px; font-weight: 600; flex: 1; display: flex; align-items: center; gap: 8px; }
+  .header h1 span { font-size: 22px; }
+  .io-row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: var(--radius); border: 0.5px solid var(--border2); background: var(--bg); color: var(--text2); font-size: 13px; cursor: pointer; transition: background .15s, color .15s; }
+  .btn:hover { background: var(--bg2); color: var(--text); }
+  .btn svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+
+  /* stats */
+  .stats { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  .stat { background: var(--bg); border: 0.5px solid var(--border); border-radius: var(--radius); padding: 10px 16px; font-size: 12px; color: var(--text2); display: flex; flex-direction: column; gap: 3px; min-width: 100px; }
+  .stat strong { font-size: 22px; font-weight: 600; color: var(--text); line-height: 1; }
+
+  /* tabs */
+  .tabs { display: flex; gap: 0; border-bottom: 0.5px solid var(--border); margin-bottom: 12px; background: var(--bg); border-radius: var(--radius-lg) var(--radius-lg) 0 0; padding: 0 4px; border: 0.5px solid var(--border); border-bottom: none; }
+  .tab-btn { padding: 10px 18px; font-size: 13px; cursor: pointer; color: var(--text2); border-bottom: 2px solid transparent; background: none; border-top: none; border-left: none; border-right: none; transition: color .15s; font-family: inherit; }
+  .tab-btn.active { color: var(--text); border-bottom-color: var(--text); font-weight: 500; }
+
+  /* panel base */
+  .panel { display: none; background: var(--bg); border: 0.5px solid var(--border); border-radius: 0 0 var(--radius-lg) var(--radius-lg); padding: 14px; }
+  .panel.active { display: block; }
+
+  /* controls */
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  .controls input, .controls select { font-size: 13px; padding: 7px 10px; border-radius: var(--radius); border: 0.5px solid var(--border2); background: var(--bg); color: var(--text); font-family: inherit; }
+  .controls input { flex: 1; min-width: 150px; }
+
+  /* table */
+  .tbl-wrap { overflow-x: auto; border: 0.5px solid var(--border); border-radius: var(--radius-lg); max-height: 560px; overflow-y: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; table-layout: fixed; }
+  thead th { position: sticky; top: 0; z-index: 2; background: var(--bg2); padding: 8px 10px; text-align: left; font-size: 11px; font-weight: 600; color: var(--text2); text-transform: uppercase; letter-spacing: .04em; border-bottom: 0.5px solid var(--border2); white-space: nowrap; }
+  tbody td { padding: 8px 10px; border-bottom: 0.5px solid var(--border); vertical-align: top; word-wrap: break-word; }
+  tbody tr:last-child td { border-bottom: none; }
+  tbody tr:hover td { background: var(--bg2); }
+  tbody tr.caught td { opacity: var(--caught-opacity); }
+
+  .fish-name a { color: var(--text); text-decoration: none; font-weight: 500; }
+  .fish-name a:hover { text-decoration: underline; }
+  .lvl { color: var(--text2); font-size: 12px; }
+  .spot-name { font-size: 11px; color: var(--text3); display: block; margin-top: 2px; }
+
+  /* badges */
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; margin: 2px 2px 0 0; white-space: nowrap; }
+  .b-zone { background: var(--purple-bg); color: var(--purple-text); }
+  .b-bait { background: var(--green-bg); color: var(--green-text); }
+  .b-use  { background: var(--blue-bg);  color: var(--blue-text); }
+  .b-loc  { background: var(--amber-bg); color: var(--amber-text); }
+
+  /* caught button */
+  .mark-btn { font-size: 11px; padding: 3px 10px; border-radius: 999px; border: 0.5px solid var(--border2); background: var(--bg2); cursor: pointer; color: var(--text2); font-family: inherit; transition: background .12s, color .12s; }
+  .mark-btn:hover { background: var(--bg3); }
+  .mark-btn.caught { background: var(--green-bg); color: var(--green-text); border-color: transparent; }
+
+  /* bait/zone grid */
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+  .card { background: var(--bg); border: 0.5px solid var(--border); border-radius: var(--radius-lg); padding: 12px 14px; }
+  .card h4 { font-size: 13px; font-weight: 500; margin-bottom: 8px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px; }
+  .card ul { list-style: none; padding: 0; }
+  .card ul li { font-size: 12px; color: var(--text2); padding: 2px 0; }
+  .zone-card { background: var(--bg); border: 0.5px solid var(--border); border-radius: var(--radius-lg); padding: 12px 14px; margin-bottom: 10px; }
+  .zone-card h4 { font-size: 14px; font-weight: 500; margin-bottom: 6px; }
+  .zone-meta { font-size: 12px; color: var(--text2); margin-bottom: 6px; }
+
+  /* note box */
+  .note { font-size: 12px; color: var(--text2); padding: 8px 12px; background: var(--bg2); border-radius: var(--radius); margin-bottom: 12px; line-height: 1.5; }
+
+  /* toast */
+  #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #1a1a18; color: #f0f0ec; padding: 9px 20px; border-radius: 999px; font-size: 13px; opacity: 0; transition: opacity .25s; pointer-events: none; z-index: 100; white-space: nowrap; }
+  #toast.show { opacity: 1; }
+
+  /* progress bar */
+  .progress-wrap { height: 4px; background: var(--bg3); border-radius: 999px; margin-bottom: 12px; overflow: hidden; }
+  .progress-bar { height: 100%; background: var(--green-text); border-radius: 999px; transition: width .4s ease; }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <div class="header">
+    <h1><span>🎣</span> FFXIV Fish Tracker</h1>
+    <div class="io-row">
+      <button class="btn" onclick="exportJSON()">
+        <svg viewBox="0 0 24 24"><path d="M12 15V3m0 12-4-4m4 4 4-4M2 17l.621 2.485A2 2 0 0 0 4.561 21h14.878a2 2 0 0 0 1.94-1.515L22 17"/></svg>
+        Export save
+      </button>
+      <button class="btn" onclick="document.getElementById('file-in').click()">
+        <svg viewBox="0 0 24 24"><path d="M12 3v12m0-12 4 4m-4-4L8 7M2 17l.621 2.485A2 2 0 0 0 4.561 21h14.878a2 2 0 0 0 1.94-1.515L22 17"/></svg>
+        Import save
+      </button>
+      <input type="file" id="file-in" accept=".json" style="display:none" onchange="importJSON(event)">
+    </div>
+  </div>
+
+  <div class="progress-wrap"><div class="progress-bar" id="progress"></div></div>
+  <div class="stats" id="stats"></div>
+
+  <div class="tabs">
+    <button class="tab-btn active" onclick="showTab('fish',this)">All fish</button>
+    <button class="tab-btn" onclick="showTab('bait',this)">Bait optimizer</button>
+    <button class="tab-btn" onclick="showTab('zone',this)">By zone</button>
+  </div>
+
+  <!-- ALL FISH -->
+  <div id="fish-panel" class="panel active">
+    <div class="controls">
+      <input type="text" id="search" placeholder="Search fish, bait, zone…" oninput="render()">
+      <select id="zone-filter" onchange="render()"><option value="">All zones</option></select>
+      <select id="sort-sel" onchange="render()">
+        <option value="level">Sort: retainer level</option>
+        <option value="name">Sort: name A–Z</option>
+        <option value="zone">Sort: zone</option>
+      </select>
+      <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text2);cursor:pointer">
+        <input type="checkbox" id="hide-caught" onchange="render()"> Hide caught
+      </label>
+    </div>
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th style="width:22%">Fish</th>
+            <th style="width:6%">Lvl</th>
+            <th style="width:30%">Primary location &amp; bait</th>
+            <th style="width:22%">Uses</th>
+            <th style="width:20%">Status</th>
+          </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- BAIT OPTIMIZER -->
+  <div id="bait-panel" class="panel">
+    <div class="note">Baits ranked by how many of your <em>uncaught</em> fish they cover. Mark fish caught to watch this list shrink. The Versatile Lure is your best single purchase — it covers the majority of fish level 60+.</div>
+    <div class="grid" id="bait-content"></div>
+  </div>
+
+  <!-- BY ZONE -->
+  <div id="zone-panel" class="panel">
+    <div class="note">Uncaught fish grouped by zone, sorted by fish count. Plan your retainer route stop by stop — all baits you need per zone are listed.</div>
+    <div id="zone-content"></div>
+  </div>
+
+</div><!-- /app -->
+<div id="toast"></div>
+
+<script>
+const FISH = [
+  {name:"Pipira",level:7,locations:[{spot:"Jadeite Flood / Black Tea Brook",bait:["Crayfish Ball","Midge Basket","Stem Borer"],zone:"Central Shroud"}],uses:["Culinarian ingredient","Grand Company supply","Retainer venture (lvl 7)"],wiki:"Pipira"},
+  {name:"Bluebell Salmon",level:19,locations:[{spot:"Fool Falls",bait:["Butterworm","Floating Minnow","Midge Basket"],zone:"Upper La Noscea"},{spot:"Murmur Rills",bait:["Butterworm","Crow Fly","Midge Basket","Floating Minnow"],zone:"North Shroud"}],uses:["Culinarian ingredient"],wiki:"Bluebell_Salmon"},
+  {name:"Razor Clam",level:20,locations:[{spot:"Crescent Cove",bait:["Rat Tail","Northern Krill","Crab Ball","Krill Cage Feeder"],zone:"Western Thanalan"},{spot:"Skull Valley",bait:["Rat Tail","Crab Ball"],zone:"Western La Noscea"},{spot:"The Salt Strand",bait:["Sinking Minnow","Krill Cage Feeder","Steel Jig","Rat Tail"],zone:"Lower La Noscea"}],uses:["Culinarian ingredient","Retainer venture (lvl 20)"],wiki:"Razor_Clam"},
+  {name:"Black Sole",level:28,locations:[{spot:"North Bloodshore",bait:["Glowworm","Herring Ball","Sinking Minnow","Spoon Worm","Steel Jig","Yumizuno"],zone:"Lower La Noscea"},{spot:"The Salt Strand",bait:["Shrimp Cage Feeder","Spoon Worm","Herring Ball","Northern Krill","Steel Jig","Yumizuno"],zone:"Lower La Noscea"}],uses:["Culinarian ingredient"],wiki:"Black_Sole"},
+  {name:"Velodyna Carp",level:38,locations:[{spot:"The Velodyna River",bait:["Versatile Lure","Striped Goby Ball"],zone:"The Fringes"}],uses:["Culinarian ingredient"],wiki:"Velodyna_Carp"},
+  {name:"Northern Pike",level:46,locations:[{spot:"Witchdrop",bait:["Bass Ball","Glowworm","Honey Worm","Moth Pupa"],zone:"Coerthas Central Highlands"},{spot:"Snowcloak",bait:["Honey Worm","Moth Pupa"],zone:"Coerthas Central Highlands"}],uses:["Culinarian ingredient","Retainer venture (lvl 46)"],wiki:"Northern_Pike"},
+  {name:"Fanged Clam",level:52,locations:[{spot:"Ashpool",bait:["Goblin Jig","Brute Leech"],zone:"Coerthas Western Highlands"},{spot:"South Banepool",bait:["Goblin Jig","Brute Leech"],zone:"Coerthas Western Highlands"},{spot:"West Banepool",bait:["Goblin Jig","Brute Leech"],zone:"Coerthas Western Highlands"}],uses:["Culinarian ingredient"],wiki:"Fanged_Clam"},
+  {name:"Maiboi",level:53,locations:[{spot:"Voor Sian Siran",bait:["Hoverworm","Glowworm","Windchime Lure"],zone:"The Sea of Clouds"}],uses:["Culinarian ingredient"],wiki:"Maiboi"},
+  {name:"Seema Patrician",level:53,locations:[{spot:"Loch Seld",bait:["Stonefly Nymph","Brute Leech","Versatile Lure"],zone:"The Dravanian Hinterlands"}],uses:["Culinarian ingredient"],wiki:"Seema_Patrician"},
+  {name:"Blue Cloud Coral",level:54,locations:[{spot:"Voor Sian Siran",bait:["Hoverworm","Windchime Lure"],zone:"The Sea of Clouds"}],uses:["Culinarian ingredient"],wiki:"Blue_Cloud_Coral"},
+  {name:"Bubble Eye",level:54,locations:[{spot:"Loch Seld",bait:["Stonefly Nymph","Brute Leech"],zone:"The Dravanian Hinterlands"}],uses:["Culinarian ingredient"],wiki:"Bubble_Eye"},
+  {name:"Scholar Sculpin",level:54,locations:[{spot:"The Tipped Ewer",bait:["Brute Leech","Goblin Jig"],zone:"The Dravanian Forelands"}],uses:["Culinarian ingredient"],wiki:"Scholar_Sculpin"},
+  {name:"Vanu Head",level:55,locations:[{spot:"Voor Sian Siran",bait:["Hoverworm","Windchime Lure","Glowworm"],zone:"The Sea of Clouds"}],uses:["Culinarian ingredient"],wiki:"Vanu_Head"},
+  {name:"Marble Oscar",level:55,locations:[{spot:"Loch Seld",bait:["Stonefly Nymph","Brute Leech","Versatile Lure"],zone:"The Dravanian Hinterlands"}],uses:["Culinarian ingredient"],wiki:"Marble_Oscar"},
+  {name:"Mercy Staff",level:55,locations:[{spot:"Cloudtop",bait:["Hoverworm","Windchime Lure"],zone:"The Churning Mists"}],uses:["Culinarian ingredient"],wiki:"Mercy_Staff"},
+  {name:"Warmwater Bichir",level:56,locations:[{spot:"Mourn",bait:["Brute Leech","Goblin Jig","Versatile Lure"],zone:"The Dravanian Forelands"}],uses:["Culinarian ingredient"],wiki:"Warmwater_Bichir"},
+  {name:"Orn Butterfly",level:57,locations:[{spot:"Cloudtop / Sohm Al Summit",bait:["Hoverworm","Windchime Lure"],zone:"The Churning Mists"}],uses:["Culinarian ingredient"],wiki:"Orn_Butterfly"},
+  {name:"Hospitalier Fish",level:58,locations:[{spot:"Dragonspit",bait:["Goblin Jig","Brute Leech","Versatile Lure"],zone:"Coerthas Western Highlands"}],uses:["Culinarian ingredient"],wiki:"Hospitalier_Fish"},
+  {name:"Battle Galley",level:59,locations:[{spot:"Voor Sian Siran",bait:["Hoverworm","Windchime Lure"],zone:"The Sea of Clouds"}],uses:["Culinarian ingredient"],wiki:"Battle_Galley"},
+  {name:"Thunderbolt Eel",level:60,locations:[{spot:"The Answering Quarter",bait:["Stonefly Nymph","Brute Leech","Versatile Lure"],zone:"The Dravanian Hinterlands"}],uses:["Culinarian ingredient"],wiki:"Thunderbolt_Eel"},
+  {name:"Highland Perch",level:61,locations:[{spot:"Dimwold",bait:["Striped Goby Ball","Versatile Lure"],zone:"The Fringes"}],uses:["Culinarian ingredient"],wiki:"Highland_Perch"},
+  {name:"Heather Charr",level:62,locations:[{spot:"Ala Ghiri Walkway",bait:["Versatile Lure","Striped Goby Ball"],zone:"The Peaks"}],uses:["Culinarian ingredient"],wiki:"Heather_Charr"},
+  {name:"Eastern Sea Pickle",level:63,locations:[{spot:"Isari",bait:["Loo Squid","Versatile Lure"],zone:"The Ruby Sea"}],uses:["Culinarian ingredient"],wiki:"Eastern_Sea_Pickle"},
+  {name:"Curtain Pieco",level:65,locations:[{spot:"Nhaama's Retreat",bait:["Versatile Lure","Striped Goby Ball"],zone:"The Azim Steppe"}],uses:["Culinarian ingredient"],wiki:"Curtain_Pieco"},
+  {name:"Steppe Bullfrog",level:66,locations:[{spot:"Nhaama's Retreat",bait:["Versatile Lure","Striped Goby Ball","Fruit Worm"],zone:"The Azim Steppe"}],uses:["Culinarian ingredient"],wiki:"Steppe_Bullfrog"},
+  {name:"Sea Lamp",level:67,locations:[{spot:"The Ruby Price",bait:["Loo Squid","Versatile Lure"],zone:"The Ruby Sea"}],uses:["Culinarian ingredient"],wiki:"Sea_Lamp"},
+  {name:"Spiny Lobster",level:68,locations:[{spot:"Sakazuki",bait:["Loo Squid","Versatile Lure"],zone:"The Ruby Sea"}],uses:["Culinarian ingredient"],wiki:"Spiny_Lobster"},
+  {name:"Koromo Octopus",level:69,locations:[{spot:"Onokoro",bait:["Loo Squid","Versatile Lure"],zone:"The Ruby Sea"}],uses:["Culinarian ingredient"],wiki:"Koromo_Octopus"},
+  {name:"Motley Beakfish",level:70,locations:[{spot:"Shisui of the Violet Tides",bait:["Loo Squid","Versatile Lure"],zone:"The Ruby Sea"}],uses:["Culinarian ingredient"],wiki:"Motley_Beakfish"},
+  {name:"Snailfish",level:70,locations:[{spot:"Loch Seld (Stormblood)",bait:["Versatile Lure","Striped Goby Ball"],zone:"The Lochs"}],uses:["Culinarian ingredient"],wiki:"Snailfish"},
+  {name:"Usuginu Octopus",level:70,locations:[{spot:"Onokoro",bait:["Loo Squid","Versatile Lure"],zone:"The Ruby Sea"}],uses:["Culinarian ingredient"],wiki:"Usuginu_Octopus"},
+  {name:"Cherry Herring",level:73,locations:[{spot:"The Source",bait:["Versatile Lure","Fruit Worm","Caddisfly Larva"],zone:"Lakeland"}],uses:["Culinarian ingredient"],wiki:"Cherry_Herring"},
+  {name:"Lemonfish",level:74,locations:[{spot:"The Nabaath Severance",bait:["Versatile Lure","Caddisfly Larva"],zone:"Amh Araeng"}],uses:["Culinarian ingredient"],wiki:"Lemonfish"},
+  {name:"Little Flirt",level:74,locations:[{spot:"Lydha Lran",bait:["Versatile Lure","Fruit Worm"],zone:"Il Mheg"}],uses:["Culinarian ingredient"],wiki:"Little_Flirt"},
+  {name:"Gourmand Crab",level:76,locations:[{spot:"Eulmore's Thumb",bait:["Versatile Lure","Caddisfly Larva"],zone:"Kholusia"}],uses:["Culinarian ingredient"],wiki:"Gourmand_Crab"},
+  {name:"Black Tri-star",level:77,locations:[{spot:"Eulmore's Thumb",bait:["Versatile Lure"],zone:"Kholusia"}],uses:["Culinarian ingredient"],wiki:"Black_Tri-star"},
+  {name:"Megapiranha",level:78,locations:[{spot:"The Red Chalice",bait:["Versatile Lure","Fruit Worm","Marble Nymph"],zone:"The Rak'tika Greatwood"}],uses:["Culinarian ingredient"],wiki:"Megapiranha"},
+  {name:"Sweetflesh Oyster",level:79,locations:[{spot:"The Ondo Cups",bait:["Versatile Lure","Ragworm","Spoonworm"],zone:"The Tempest"}],uses:["Culinarian ingredient"],wiki:"Sweetflesh_Oyster"},
+  {name:"Sweetmeat Mussel",level:80,locations:[{spot:"The Caliban Gap",bait:["Versatile Lure","Ragworm"],zone:"The Tempest"}],uses:["Culinarian ingredient"],wiki:"Sweetmeat_Mussel"},
+  {name:"Blue Crab",level:80,locations:[{spot:"Eulmore's Thumb",bait:["Versatile Lure"],zone:"Kholusia"}],uses:["Culinarian ingredient"],wiki:"Blue_Crab"},
+  {name:"Northern Herring",level:81,locations:[{spot:"The Archeion",bait:["Versatile Lure","Ragworm"],zone:"Labyrinthos"}],uses:["Culinarian ingredient"],wiki:"Northern_Herring"},
+  {name:"Ruby-spotted Crab",level:81,locations:[{spot:"Saltwind's Welcome",bait:["Versatile Lure","Portunus Bait"],zone:"Thavnair"}],uses:["Culinarian ingredient"],wiki:"Ruby-spotted_Crab"},
+  {name:"Macrobrachium lar",level:82,locations:[{spot:"The Archeion",bait:["Versatile Lure","Fruit Worm"],zone:"Labyrinthos"}],uses:["Culinarian ingredient"],wiki:"Macrobrachium_lar"},
+  {name:"Icepice",level:83,locations:[{spot:"Camp Broken Glass",bait:["Versatile Lure","Ragworm"],zone:"Garlemald"}],uses:["Culinarian ingredient"],wiki:"Icepice"},
+  {name:"Spiny King Crab",level:83,locations:[{spot:"Saltwind's Welcome",bait:["Versatile Lure","Portunus Bait"],zone:"Thavnair"}],uses:["Culinarian ingredient"],wiki:"Spiny_King_Crab"},
+  {name:"Dream Pickle",level:84,locations:[{spot:"Poieten Oikos",bait:["Versatile Lure","Shrimp Cage Feeder"],zone:"Elpis"}],uses:["Culinarian ingredient"],wiki:"Dream_Pickle"},
+  {name:"Protomyke #987",level:86,locations:[{spot:"The Archeion",bait:["Versatile Lure","Ragworm"],zone:"Labyrinthos"}],uses:["Culinarian ingredient"],wiki:"Protomyke_No._987"},
+  {name:"Grey Mullet",level:87,locations:[{spot:"The Perfumed Rise",bait:["Versatile Lure","Portunus Bait"],zone:"Thavnair"}],uses:["Culinarian ingredient"],wiki:"Grey_Mullet"},
+  {name:"Rummy-nosed Tetra",level:88,locations:[{spot:"Poieten Oikos",bait:["Versatile Lure","Fruit Worm"],zone:"Elpis"}],uses:["Culinarian ingredient"],wiki:"Rummy-nosed_Tetra"},
+  {name:"Jhinga",level:90,locations:[{spot:"The Perfumed Rise",bait:["Versatile Lure","Portunus Bait"],zone:"Thavnair"}],uses:["Culinarian ingredient"],wiki:"Jhinga"},
+  {name:"Petticoat Tetra",level:91,locations:[{spot:"The Archeion",bait:["Versatile Lure","Fruit Worm"],zone:"Labyrinthos"}],uses:["Culinarian ingredient"],wiki:"Petticoat_Tetra"},
+  {name:"Stardust Shrimp",level:91,locations:[{spot:"Poieten Oikos",bait:["Versatile Lure","Shrimp Cage Feeder"],zone:"Elpis"}],uses:["Culinarian ingredient"],wiki:"Stardust_Shrimp"},
+  {name:"Blue Purse",level:91,locations:[{spot:"The Archeion",bait:["Versatile Lure"],zone:"Labyrinthos"}],uses:["Culinarian ingredient"],wiki:"Blue_Purse"},
+  {name:"Shark Catfish",level:91,locations:[{spot:"The Archeion",bait:["Versatile Lure"],zone:"Labyrinthos"}],uses:["Culinarian ingredient"],wiki:"Shark_Catfish"},
+  {name:"Urqotrout",level:92,locations:[{spot:"Tertium",bait:["Versatile Lure","Ragworm"],zone:"Garlemald"}],uses:["Culinarian ingredient"],wiki:"Urqotrout"},
+  {name:"Candiru",level:92,locations:[{spot:"The Perfumed Rise",bait:["Versatile Lure","Portunus Bait"],zone:"Thavnair"}],uses:["Culinarian ingredient"],wiki:"Candiru"},
+  {name:"Severum",level:92,locations:[{spot:"The Archeion",bait:["Versatile Lure","Fruit Worm"],zone:"Labyrinthos"}],uses:["Culinarian ingredient"],wiki:"Severum"},
+  {name:"Lau Lau",level:92,locations:[{spot:"The Perfumed Rise",bait:["Versatile Lure","Portunus Bait"],zone:"Thavnair"}],uses:["Culinarian ingredient"],wiki:"Lau_Lau"},
+  {name:"First Feastfish",level:93,locations:[{spot:"Poieten Oikos",bait:["Versatile Lure"],zone:"Elpis"}],uses:["Culinarian ingredient"],wiki:"First_Feastfish"},
+  {name:"Driftwood Catfish",level:93,locations:[{spot:"The Archeion",bait:["Versatile Lure","Fruit Worm"],zone:"Labyrinthos"}],uses:["Culinarian ingredient"],wiki:"Driftwood_Catfish"},
+  {name:"Charcoal Eel",level:93,locations:[{spot:"Tertium",bait:["Versatile Lure","Ragworm"],zone:"Garlemald"}],uses:["Culinarian ingredient"],wiki:"Charcoal_Eel"},
+  {name:"Tsoly Turtle",level:93,locations:[{spot:"The Perfumed Rise",bait:["Versatile Lure","Portunus Bait"],zone:"Thavnair"}],uses:["Culinarian ingredient"],wiki:"Tsoly_Turtle"},
+  {name:"Corn Dace",level:94,locations:[{spot:"The Archeion",bait:["Versatile Lure"],zone:"Labyrinthos"}],uses:["Culinarian ingredient"],wiki:"Corn_Dace"},
+  {name:"Variegated Sisterscale",level:94,locations:[{spot:"Poieten Oikos",bait:["Versatile Lure","Fruit Worm"],zone:"Elpis"}],uses:["Culinarian ingredient"],wiki:"Variegated_Sisterscale"},
+  {name:"Turali Land Crab",level:94,locations:[{spot:"Turali shoreline",bait:["Versatile Lure","Crayfish Ball"],zone:"Urqopacha"}],uses:["Culinarian ingredient"],wiki:"Turali_Land_Crab"},
+];
+
+const WIKI_BASE = "https://ffxiv.consolegameswiki.com/wiki/";
+let caught = [];
+
+/* ---- persistence ---- */
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2400);
+}
+
+function exportJSON() {
+  const payload = { version: 1, exported: new Date().toISOString(), caught };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  const d = new Date();
+  a.download = `ffxiv-fish-${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+  toast(`Exported — ${caught.length} fish marked caught`);
+}
+
+function importJSON(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = ev => {
+    try {
+      const data = JSON.parse(ev.target.result);
+      if (!Array.isArray(data.caught)) throw new Error();
+      const valid = data.caught.filter(n => FISH.some(f => f.name === n));
+      const skipped = data.caught.length - valid.length;
+      caught = valid;
+      refreshAll();
+      toast(`Loaded — ${valid.length} caught${skipped ? ` (${skipped} unrecognized skipped)` : ''}`);
+    } catch { toast('Could not read file — is it a valid save?'); }
+  };
+  reader.readAsText(file);
+  e.target.value = '';
+}
+
+/* ---- state helpers ---- */
+const isCaught = n => caught.includes(n);
+function toggleCaught(n) {
+  caught = isCaught(n) ? caught.filter(x => x !== n) : [...caught, n];
+  refreshAll();
+}
+const getUncaught = () => FISH.filter(f => !isCaught(f.name));
+
+/* ---- stats ---- */
+function renderStats() {
+  const uc = getUncaught();
+  const pct = Math.round((FISH.length - uc.length) / FISH.length * 100);
+  document.getElementById('progress').style.width = pct + '%';
+  const baits = new Set(uc.flatMap(f => f.locations.flatMap(l => l.bait)));
+  const zones = new Set(uc.flatMap(f => f.locations.map(l => l.zone)));
+  document.getElementById('stats').innerHTML = `
+    <div class="stat">Uncaught<strong>${uc.length}</strong></div>
+    <div class="stat">Caught<strong>${FISH.length - uc.length}</strong></div>
+    <div class="stat">Total<strong>${FISH.length}</strong></div>
+    <div class="stat">Zones to visit<strong>${zones.size}</strong></div>
+    <div class="stat">Baits needed<strong>${baits.size}</strong></div>
+    <div class="stat">Progress<strong>${pct}%</strong></div>
+  `;
+}
+
+/* ---- fish table ---- */
+function populateZoneFilter() {
+  const sel = document.getElementById('zone-filter');
+  [...new Set(FISH.flatMap(f => f.locations.map(l => l.zone)))].sort()
+    .forEach(z => { const o = document.createElement('option'); o.value = z; o.textContent = z; sel.appendChild(o); });
+}
+
+function render() {
+  const q = (document.getElementById('search').value || '').toLowerCase();
+  const zf = document.getElementById('zone-filter').value;
+  const s = document.getElementById('sort-sel').value;
+  const hideCaught = document.getElementById('hide-caught').checked;
+
+  let fish = [...FISH];
+  if (hideCaught) fish = fish.filter(f => !isCaught(f.name));
+  if (q) fish = fish.filter(f =>
+    f.name.toLowerCase().includes(q) ||
+    f.locations.some(l => l.zone.toLowerCase().includes(q) || l.spot.toLowerCase().includes(q) || l.bait.some(b => b.toLowerCase().includes(q))) ||
+    f.uses.some(u => u.toLowerCase().includes(q))
+  );
+  if (zf) fish = fish.filter(f => f.locations.some(l => l.zone === zf));
+  if (s === 'level') fish.sort((a, b) => a.level - b.level);
+  else if (s === 'name') fish.sort((a, b) => a.name.localeCompare(b.name));
+  else fish.sort((a, b) => a.locations[0].zone.localeCompare(b.locations[0].zone));
+
+  const esc = s => s.replace(/'/g, "\\'");
+  const allBaits = f => [...new Set(f.locations.flatMap(l => l.bait))];
+
+  document.getElementById('tbody').innerHTML = fish.map(f => {
+    const c = isCaught(f.name);
+    const loc = f.locations[0];
+    const baits = allBaits(f);
+    return `<tr class="${c ? 'caught' : ''}">
+      <td class="fish-name"><a href="${WIKI_BASE}${f.wiki}" target="_blank" rel="noopener">${f.name}</a></td>
+      <td class="lvl">${f.level}</td>
+      <td>
+        <span class="badge b-zone">${loc.zone}</span>
+        <span class="spot-name">${loc.spot}</span>
+        ${baits.slice(0,3).map(b => `<span class="badge b-bait">${b}</span>`).join('')}${baits.length > 3 ? `<span style="font-size:11px;color:var(--text3)"> +${baits.length - 3} more</span>` : ''}
+      </td>
+      <td>${f.uses.map(u => `<span class="badge b-use">${u}</span>`).join('')}</td>
+      <td>
+        <button class="mark-btn ${c ? 'caught' : ''}" onclick="toggleCaught('${esc(f.name)}')">
+          ${c ? '✓ Caught' : 'Mark caught'}
+        </button>
+      </td>
+    </tr>`;
+  }).join('');
+}
+
+/* ---- bait optimizer ---- */
+function renderBait() {
+  const uc = getUncaught();
+  const map = {};
+  uc.forEach(f => [...new Set(f.locations.flatMap(l => l.bait))].forEach(b => {
+    if (!map[b]) map[b] = [];
+    map[b].push(f.name);
+  }));
+  const sorted = Object.entries(map).sort((a, b) => b[1].length - a[1].length);
+  document.getElementById('bait-content').innerHTML = sorted.map(([bait, fish]) => `
+    <div class="card">
+      <h4>
+        <span class="badge b-bait">${bait}</span>
+        <span style="font-size:12px;color:var(--text2)">${fish.length} fish</span>
+      </h4>
+      <ul>${fish.map(f => `<li>• ${f}</li>`).join('')}</ul>
+    </div>`).join('');
+}
+
+/* ---- by zone ---- */
+function renderZones() {
+  const uc = getUncaught();
+  const map = {};
+  uc.forEach(f => f.locations.forEach(l => {
+    if (!map[l.zone]) map[l.zone] = [];
+    if (!map[l.zone].find(x => x.name === f.name))
+      map[l.zone].push({ name: f.name, level: f.level, spot: l.spot, bait: l.bait });
+  }));
+  const sorted = Object.entries(map).sort((a, b) => b[1].length - a[1].length);
+  document.getElementById('zone-content').innerHTML = sorted.map(([zone, fish]) => {
+    const spots = [...new Set(fish.map(f => f.spot))];
+    const baits = [...new Set(fish.flatMap(f => f.bait))];
+    return `<div class="zone-card">
+      <h4>📍 ${zone} <span style="font-size:12px;font-weight:400;color:var(--text2)">(${fish.length} fish)</span></h4>
+      <div class="zone-meta">Spots: ${spots.join(' · ')}</div>
+      <div style="margin-bottom:8px">${baits.map(b => `<span class="badge b-bait">${b}</span>`).join('')}</div>
+      <div>${fish.sort((a,b) => a.level-b.level).map(f => `<span class="badge b-loc">${f.name} (${f.level})</span>`).join('')}</div>
+    </div>`;
+  }).join('');
+}
+
+/* ---- tabs ---- */
+function showTab(id, btn) {
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  document.getElementById(id + '-panel').classList.add('active');
+  if (id === 'bait') renderBait();
+  if (id === 'zone') renderZones();
+}
+
+function refreshAll() { renderStats(); render(); }
+
+/* ---- init ---- */
+populateZoneFilter();
+refreshAll();
+</script>
+</body>
+</html>
